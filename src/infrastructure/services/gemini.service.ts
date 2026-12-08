@@ -10,8 +10,8 @@ import type {
 import type { IGeminiService } from '../../application/interfaces/gemini-service.interface.js';
 
 const MODEL_ALIASES: Record<string, string> = {
-  neon: 'gemini-3.5-flash',
-  'gemini-4-neon': 'gemini-3.5-flash',
+  neon: 'gemini-3.5-flash-lite',
+  'gemini-4-neon': 'gemini-3.5-flash-lite',
   flash: 'gemini-3.5-flash',
   'flash-lite': 'gemini-3.5-flash-lite',
   'gemini-3.5-flash': 'gemini-3.5-flash',
@@ -143,7 +143,10 @@ export class GeminiService implements IGeminiService {
         const response = await ai.models.generateContent({
           model: candidateModel,
           contents,
-          config: { systemInstruction: SYSTEM_INSTRUCTION },
+          config: {
+            systemInstruction: SYSTEM_INSTRUCTION,
+            abortSignal: AbortSignal.timeout(30000),
+          },
         });
 
         const replyText = response?.text?.trim();
@@ -161,8 +164,13 @@ export class GeminiService implements IGeminiService {
         lastError = err;
         const status = (err as { status?: number; statusCode?: number })?.status ??
           (err as { statusCode?: number })?.statusCode;
-        const isQuotaOrMissing = status === 429 || status === 404;
-        if (isQuotaOrMissing && i < candidates.length - 1) {
+        const errName = err instanceof Error ? err.name : '';
+        const isRetryableOnFallback =
+          status === 429 ||
+          status === 404 ||
+          errName === 'TimeoutError' ||
+          errName === 'AbortError';
+        if (isRetryableOnFallback && i < candidates.length - 1) {
           continue;
         }
         break;
