@@ -1,0 +1,10 @@
+# Environment & Secrets
+.env
+*.env
+!.env.example
+
+# Dependencies, Build & Logs
+node_modules/
+dist/
+npm-debug.log*
+.DS_Store
