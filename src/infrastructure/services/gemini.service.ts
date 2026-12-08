@@ -87,6 +87,21 @@ function extractFriendlyGeminiError(err: unknown): string {
   return raw;
 }
 
+const FALLBACK_MODELS = [
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
+] as const;
+
+function buildCandidateModels(requestedTarget: string, defaultModel: string): string[] {
+  const candidates: string[] = [];
+  for (const model of [requestedTarget, defaultModel, ...FALLBACK_MODELS]) {
+    if (model && !candidates.includes(model)) {
+      candidates.push(model);
+    }
+  }
+  return candidates;
+}
+
 @injectable()
 export class GeminiService implements IGeminiService {
   private cachedClient: GoogleGenAI | null = null;
@@ -131,10 +146,10 @@ export class GeminiService implements IGeminiService {
     const contents = buildContents(input);
     const ai = this.getClient();
 
-    const candidates =
-      requestedTarget === this.config.defaultModel
-        ? [requestedTarget]
-        : [requestedTarget, this.config.defaultModel];
+    const candidates = buildCandidateModels(
+      requestedTarget,
+      this.config.defaultModel,
+    );
 
     let lastError: unknown = null;
     for (let i = 0; i < candidates.length; i++) {
@@ -165,12 +180,18 @@ export class GeminiService implements IGeminiService {
         const status = (err as { status?: number; statusCode?: number })?.status ??
           (err as { statusCode?: number })?.statusCode;
         const errName = err instanceof Error ? err.name : '';
-        const isRetryableOnFallback =
+        const isTransientOrFallbackable =
+          status === 503 ||
+          status === 502 ||
+          status === 500 ||
           status === 429 ||
           status === 404 ||
           errName === 'TimeoutError' ||
           errName === 'AbortError';
-        if (isRetryableOnFallback && i < candidates.length - 1) {
+        if (isTransientOrFallbackable && i < candidates.length - 1) {
+          if (status === 503 || status === 500) {
+            await new Promise((resolve) => setTimeout(resolve, 400));
+          }
           continue;
         }
         break;
